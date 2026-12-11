@@ -155,8 +155,19 @@ def run_one(model_name, seed, Xtr, ytr, Xte, yte, classes, med, mlp_max_train):
         Xtr, ytr = Xtr[idx], ytr[idx]
     t0 = time.perf_counter(); model.fit(Xtr, ytr, **fit_kw) if not hasattr(model, "steps") else model.fit(Xtr, ytr)
     t_fit = time.perf_counter() - t0
-    t0 = time.perf_counter(); pred = model.predict(Xte); t_pred = time.perf_counter() - t0
-    res = evaluate(yte, np.asarray(pred).astype(int), classes)
+    t0 = time.perf_counter(); proba = model.predict_proba(Xte); t_pred = time.perf_counter() - t0
+    pred = np.argmax(proba, axis=1); conf = proba.max(axis=1)
+    res = evaluate(yte, pred, classes)
+    # Review-threshold analysis (LBRO flags predictions with confidence < 0.75 for analyst review).
+    res["triage"] = {}
+    for thr in (0.5, 0.75, 0.9, 0.95):
+        low = conf < thr
+        res["triage"][str(thr)] = {
+            "flagged_share": float(low.mean()),
+            "accuracy_flagged": float((pred[low] == yte[low]).mean()) if low.any() else None,
+            "accuracy_unflagged": float((pred[~low] == yte[~low]).mean()) if (~low).any() else None,
+            "errors_caught_share": float((low & (pred != yte)).sum() / max(1, (pred != yte).sum())),
+        }
     res.update({"model": model_name, "seed": seed, "fit_seconds": t_fit, "predict_seconds": t_pred,
                 "predict_us_per_flow": 1e6 * t_pred / len(yte), "n_train": int(len(ytr)), "n_test": int(len(yte))})
     return res

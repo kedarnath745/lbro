@@ -1,0 +1,190 @@
+% LBRO -- Springer LNCS version (rebuilt from the IEEE draft of 5 Nov 2026).
+% Set \anontrue for double-blind submission (SiMLA, SecureComm, ICICS all review blind).
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx,booktabs,amsmath,xcolor,tikz,pgfplots,url}
+\usepackage[hidelinks]{hyperref}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newif\ifanon \anontrue
+
+\begin{document}
+\title{LBRO: A Law-Aware Breach Response Orchestrator with Signed Machine-Learning Triage}
+\titlerunning{LBRO: Law-Aware Breach Response with Signed ML Triage}
+\ifanon
+\author{Anonymous Author(s)}
+\institute{Anonymous Institution}
+\authorrunning{Anonymous}
+\else
+\author{Veerendhra Nuthalapati \and Yeramaneni Kedarnath Chowdary \and Daasharathi Darahaas Yandam \and Kummarasani Varun}
+\authorrunning{V. Nuthalapati et al.}
+\institute{Department of Computer Science and Engineering, Manipal Institute of Technology, India\\ \email{\todo{corresponding author email}}}
+\fi
+\maketitle
+
+\begin{abstract}
+Small organizations often lack the staff and tooling to detect intrusions, preserve evidence, and meet breach-notification deadlines. We present LBRO (Law-aware Breach Response Orchestrator), a self-hostable platform that ingests security events through an authenticated REST API, classifies network-flow events with a machine-learning model, opens and tracks incidents, stores evidence with SHA-256 integrity checks and chain-of-custody records, and maps classifier output through a curated, versioned knowledge base to suggested notification obligations that an analyst must accept before any notification is dispatched. The classifier is a histogram-based gradient-boosted tree trained on all 2,830,743 flows of the CICIDS2017 MachineLearningCVE release, using 77 flow features and 15 traffic labels. On a stratified 20\% hold-out it reaches accuracy 0.9983 and macro F1 0.8773; five-fold cross-validation gives macro F1 0.8485 $\pm$ 0.021. \todo{one sentence on baselines and the deduplicated multi-seed evaluation once run}. Flood, scan, and password brute-force attacks are detected with F1 above 0.97, whereas web attacks, Infiltration, and Bot are weak. The model ships as a signed bundle whose file digests and HMAC-SHA256 manifest signature are verified before deserialization. We argue that reporting weak classes openly matters most for triage tools that feed human analysts.
+\keywords{Intrusion detection \and Incident response \and Gradient boosting \and CICIDS2017 \and Evidence integrity \and Breach notification \and Model supply chain}
+\end{abstract}
+
+\section{Introduction}
+Incident response depends on three capabilities that many small and medium organizations struggle to combine: continuous detection, defensible evidence handling, and a clear record of obligations under breach-notification law, such as the European Union's General Data Protection Regulation (GDPR)~\cite{gdpr2016}, the United States' HIPAA breach rules, and India's Digital Personal Data Protection Act (DPDPA)~\cite{dpdpa2023}. Commercial security information and event management (SIEM) and security orchestration, automation and response (SOAR) products~\cite{islam2019soar} address these needs at a cost and complexity that many teams cannot absorb, while open tooling tends to cover a single function, which leaves analysts copying data between systems and reconstructing timelines by hand. LBRO addresses this gap in one deployable system. Applications send events to an authenticated endpoint, events that carry network-flow features are scored by a classifier, and high or critical events open incidents. Each incident collects evidence files with cryptographic hashes and a custody log, records the machine-learning decision with its model version, and can be assessed by a rule-driven pipeline that suggests which notification obligations may apply.
+
+This paper makes four contributions:
+\begin{enumerate}
+\item An end-to-end architecture that links detection, evidence, and compliance through one incident data model (Sect.~\ref{sec:arch}).
+\item An offline evaluation of a gradient-boosted classifier on the full CICIDS2017 release, with per-class results, a comparison against \todo{N} baseline model families, and a leakage-controlled protocol that removes duplicate flows before splitting and repeats each experiment over five seeds (Sect.~\ref{sec:results}).
+\item A model-distribution scheme in which the classifier cannot be deserialized unless its artifacts match a signed manifest, which treats the model as part of the software supply chain (Sect.~\ref{sec:bundle}).
+\item A deterministic threat-to-obligation pipeline whose output is advisory, is gated on analyst review, and is explicitly unreviewed by counsel (Sect.~\ref{sec:t2o}).
+\end{enumerate}
+Limitations are reported throughout, including weak web-attack detection and the distance between offline scores and operational use. Code, the signed model bundle, and the experiment scripts are available \ifanon in an anonymized repository\else at \url{https://github.com/veerendhranuthalapati/lbro}\fi.
+
+\section{Related Work}
+\subsection{Machine Learning for Network Intrusion Detection}
+Surveys of data-mining and machine-learning methods for intrusion detection review the methods, the datasets used to evaluate them, and the computational cost of the algorithms~\cite{buczak2016survey}, and catalogue the available network datasets and their properties~\cite{ring2019survey}. CICIDS2017 is a labeled capture of benign and attack traffic whose flows are summarized by more than 80 features produced with CICFlowMeter~\cite{sharafaldin2018cicids}. Tree ensembles such as random forests~\cite{breiman2001rf} and gradient-boosted trees~\cite{friedman2001gbm,chen2016xgboost,ke2017lightgbm} are strong baselines on such tabular flow features; we use the histogram-based implementation in scikit-learn~\cite{pedregosa2011sklearn}. Sarhan et al.\ argue that differing feature sets make results across NIDS datasets hard to compare~\cite{sarhan2022standard}.
+
+\subsection{Pitfalls in Evaluating Learning-Based Detectors}
+Machine learning for network intrusion detection is rarely deployed operationally, and the high cost of errors is one of the reasons given~\cite{sommer2010outside}. Arp et al.\ identify recurring pitfalls in security ML, including data snooping, spurious correlations, and inappropriate baselines~\cite{arp2022dos}, and Pendlebury et al.\ show how spatial and temporal bias inflate reported detection performance~\cite{pendlebury2019tesseract}. For CICIDS2017 specifically, Engelen et al.\ and Lanvin et al.\ document flow-construction and labeling errors and show that correcting them changes measured performance substantially~\cite{engelen2021troubleshooting,lanvin2022errors}. Because the benign class dominates the data, accuracy alone flatters a classifier that misses rare attacks, so macro-averaged F1 and per-class reporting are more informative; Apruzzese et al.\ further argue that NIDS evaluations should reflect operational constraints rather than leaderboard scores~\cite{apruzzese2023sok}. We respond by removing duplicate flows before splitting, reporting per-class support, repeating runs across seeds, and routing uncertain predictions to analysts rather than acting on them automatically.
+
+\subsection{Incident Response, Forensics, and Compliance}
+Current NIST guidance treats incident response as a continuous part of cybersecurity risk management and organizes its recommendations around the Cybersecurity Framework 2.0~\cite{nist80061r3}. Separate guidance covers integrating forensic techniques into incident response~\cite{nist80086}. Both assume that analysts can rely on the integrity of the evidence they handle. SOAR platforms automate playbooks across tools~\cite{islam2019soar}, and MITRE ATT\&CK provides a shared vocabulary of adversary techniques~\cite{strom2018attack}, but forensic tools seldom track breach-notification deadlines, while compliance trackers record deadlines but do not ingest events. LBRO's contribution is the coupling of these functions in one data model, not a new detection algorithm.
+
+\subsection{Software and Model Supply-Chain Integrity}
+Signing frameworks such as in-toto~\cite{torresarias2019intoto} and Sigstore~\cite{newman2022sigstore} bind software artifacts to the steps and identities that produced them. Trained models are artifacts of the same kind, and a substituted model can carry a backdoor~\cite{gu2019badnets} or, when serialized with Python's pickle format, execute arbitrary code at load time. LBRO applies a lightweight version of this idea: a manifest of artifact and training-data digests, signed with HMAC~\cite{rfc2104}, is verified before the model is deserialized.
+
+\section{System Architecture}\label{sec:arch}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize, node distance=6mm and 10mm,
+  box/.style={draw, rounded corners, align=center, minimum width=26mm, minimum height=9mm, fill=gray!8},
+  arr/.style={-{Stealth[length=2mm]}}]
+\node[box] (apps) {Applications\\Agents / SDKs};
+\node[box, below=of apps] (spa) {Analyst browser\\React SPA (nginx)};
+\node[box, right=of apps, yshift=-7.5mm] (api) {FastAPI service\\auth, RBAC, ingest,\\incidents, evidence};
+\node[box, right=of api, yshift=7.5mm] (db) {PostgreSQL 16\\events, incidents,\\evidence, audit log};
+\node[box, right=of api, yshift=-7.5mm] (sqs) {SQS workers\\classify, retry, notify};
+\node[box, below=7mm of api, fill=blue!6] (ml) {ML classifier: signed bundle\\(hash + HMAC check)};
+\draw[arr] (apps) -- (api); \draw[arr] (spa) -- (api);
+\draw[arr] (api) -- (db); \draw[arr] (api) -- (sqs); \draw[arr] (api) -- (ml); \draw[arr] (sqs) |- (ml);
+\end{tikzpicture}
+\caption{LBRO system architecture. Applications send events to the API; classification retries run on SQS workers; PostgreSQL holds events, incidents, evidence, and the audit log.}\label{fig:arch}
+\end{figure}
+
+The system (Fig.~\ref{fig:arch}) has a React 18 single-page application served by nginx, which proxies \code{/api/} requests to a FastAPI service; PostgreSQL 16, accessed through SQLAlchemy and asyncpg; and separate worker processes that consume Amazon SQS queues. The workers perform asynchronous classification of incidents created without inline features, classification retries, and notification processing. Evidence bytes are stored in PostgreSQL.
+
+\subsection{Authentication and Authorization}
+Applications authenticate to the ingestion endpoint with a project-scoped Bearer key, which is stored as a hash. Human users authenticate with an email address and password and receive a JSON Web Token signed with HS256 and valid for 30 minutes. Logout revokes the token identifier, the revocation is checked on protected endpoints, and an integration test confirms that a revoked token is rejected by the \code{/me} endpoint. After five consecutive failed logins an account is locked for 15 minutes. Role-based access control separates a platform super-administrator from project-level admin, analyst, and viewer roles through a permission matrix, and isolation tests confirm that one project's data is not visible to another project's members. Table~\ref{tab:controls} lists each control with the tests that exercise it.
+
+\begin{table}[t]
+\centering
+\caption{Security controls and the tests that exercise them.}\label{tab:controls}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Control & Test evidence \\ \midrule
+Ingestion keys & \code{test\_api\_key\_security.py} \\
+Login lockout & \code{test\_account\_lockout\_after\_five\_failures} \\
+Token revocation & \code{test\_revoked\_token\_rejected\_on\_me\_endpoint} \\
+Project isolation & \code{test\_project\_isolation.py} \\
+Role-based access & \code{test\_rbac.py} \\
+Model integrity & \code{test\_tampered\_model\_rejected} \\
+Evidence integrity & \code{test\_sha256\_verify\_endpoint} \\
+Auto-containment & Seven cases: \code{test\_auto\_contain\_blocked\_when\_*} \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Event Ingestion and Incident Creation}
+An event is stored with a processing status and one of five severities: critical, high, medium, low, or info. If its payload supplies at least 60\% of the 77 flow features, the classifier runs inline; otherwise a heuristic maps the event to an attack category and the result is labeled as coming from insufficient features. Events of severity high or critical create an incident. When the classification came from the heuristic or is flagged for review, a critical sender severity is lowered to high at incident creation, so an uncertain automated label never raises the urgency of an event. In the asynchronous worker, the model assigns a severity from its predicted class only when the prediction came from the model and is not flagged for review. A prediction is flagged when its confidence is below 0.75 or when the input looks out of distribution, and in the second case its confidence is also capped.
+
+\subsection{Incident Presentation}
+An incident stores the sender's title and severity together with the model's category, confidence, model version, and review flag. These two sources can disagree, for example when a sender reports a high-severity web attack and the model returns BENIGN. The incident page therefore shows a warning whenever the reported severity is high or critical and the model says BENIGN, stating both values and the model's confidence and noting that the title and severity come from the sender. Explanations are fixed templates per attack category rather than generated text, which keeps every statement reviewable, and the template for BENIGN omits the source address, port, and duration because those describe an attack that did not happen.
+
+\subsection{Evidence Store}
+Evidence is stored with its filename, content type, size, and SHA-256 hash~\cite{fips1804}. Ingestion evidence is captured automatically, is marked immutable by default, and receives a chain-of-custody entry that records the hash at the time of the action; reads of evidence add further custody entries. The verify endpoint recomputes the hash over the stored bytes, compares it with the recorded value, and returns both a boolean result and the computed digest so the interface can show the outcome of the server's computation. Verification and download require a dedicated permission, and access records include the acting user and the client IP address.
+
+\subsection{Threat-to-Obligation Inference}\label{sec:t2o}
+Each project selects one of three modes: \emph{manual}, in which the engine is disabled and jurisdictions are entered by hand; \emph{hybrid}, in which suggestions are combined with manual jurisdictions; and \emph{inferred}, in which the engine is primary. In the two engine modes a pure function maps the incident's attack class through a versioned knowledge base in fixed steps: attack class to curated MITRE ATT\&CK techniques~\cite{strom2018attack}, techniques to the categories of data affected, linked assets to record counts per jurisdiction, and jurisdictions to declarative rule packs. The knowledge base holds 15 attack-class mappings that reference 9 techniques, 15 data categories, and 8 rule packs covering GDPR (two rules), HIPAA (three), DPDPA, the CERT-In directions, and California breach notification. The technique identifiers are pinned to ATT\&CK Enterprise v20.0, and each rule carries citations, a deadline definition, and a \code{legal\_review\_status} that is \code{unreviewed} for every rule. Each step is appended to an ordered trace that the interface shows verbatim. For example, a rule that requires confidentiality or integrity impact on personal data is not satisfied by an availability-only attack, and the trace then records that no breach-notification trigger was found.
+
+An assessment is marked provisional when the classification did not come from the model, when it is out of distribution or flagged for review, or when its confidence is below the review threshold. Inferred obligations start as pending and must be accepted or dismissed by an analyst, and regulatory notification dispatch is refused while any inferred obligation is pending or an accepted one is still provisional. The mappings are curated heuristics derived from flow metadata, not learned or statistically validated. Every assessment carries a disclaimer that it is decision support and not legal advice. \todo{Add 2--3 worked case studies (e.g.\ DDoS on a public web server vs.\ Infiltration on a host holding health records) showing the trace and resulting obligations.}
+
+\section{Methodology}
+\subsection{Dataset and Preprocessing}
+We used the eight daily MachineLearningCVE files of CICIDS2017, containing 2,830,743 flows with 77 numeric features and 15 labels, of which 2,273,097 are benign and 557,646 are attacks. The manifest of the shipped bundle records the SHA-256 digest of each source file, which identifies the training data exactly. Per-feature medians are stored in the bundle and replace missing values at inference, and the feature order is fixed by the bundle.
+
+\subsection{Model and Evaluation Protocols}
+The classifier is a \code{HistGradientBoostingClassifier} with 100 boosting iterations, balanced class weights, and random state 42, trained on all 2.83 million flows for the shipped bundle. The predicted class is the index of the highest class probability, mapped to a name through the stored class list, and that probability is the reported confidence. We report accuracy, macro F1, weighted F1, and per-class F1 with test support, and treat macro F1 as the primary metric because the benign class makes accuracy uninformative.
+
+We use two protocols. \emph{Paper protocol}: one stratified 80/20 split of all flows (random state 42), with five-fold cross-validation for stability; this reproduces the figures recorded in the bundle manifest. \emph{Deduplicated protocol}: CICIDS2017 contains many exact duplicate flows, so a random split places identical rows on both sides and inflates scores~\cite{arp2022dos,engelen2021troubleshooting}. We remove exact duplicates and feature vectors that occur with more than one label \emph{before} splitting, then repeat a stratified 80/20 split over five seeds and report mean $\pm$ standard deviation. Under both protocols we compare the shipped model with a decision tree, a random forest~\cite{breiman2001rf}, XGBoost~\cite{chen2016xgboost}, logistic regression, and a multilayer perceptron, using fixed, documented hyperparameters rather than per-model tuning. The experiment script and its outputs are in the repository's \code{experiments/} directory.
+
+\subsection{Out-of-Distribution Checks}
+The loader supports percentile-based range bounds when the preprocessing file carries them. The preprocessing file of the shipped bundle holds only the medians and the feature order, so the range check is inactive in the shipped configuration. Out-of-distribution flagging therefore rests on two degenerate-vector checks, one for near-uniform feature vectors and one for near-zero variance, which exist because dense vectors of identical values are not real flows.
+
+\subsection{Signed Model Bundle}\label{sec:bundle}
+A bundle contains five files: the serialized model, its preprocessing parameters, the class list, a manifest, and a signature. The manifest records the SHA-256 digest of each artifact, the digests of the training files, the library versions, the dataset description, and the metrics. The signature is an HMAC-SHA256 over the manifest bytes~\cite{rfc2104}, computed with a deployment secret that is kept out of the bundle. At load time the loader verifies every file digest and the signature with constant-time comparisons before it calls the deserializer. In production it refuses a bundle without a signature; unsigned loading is permitted only when an explicit flag is set in a development or test environment; and it refuses a bundle whose scikit-learn major or minor version differs from the runtime. A production signing key that is missing, shorter than the minimum length, or equal to a documented test key is rejected at startup. Because the model is a pickle-based file whose deserialization can execute code, this ordering is the main barrier between a tampered model file and code execution on the API host.
+
+\section{Results}\label{sec:results}
+\subsection{Held-out and Cross-Validated Performance}
+The bundle manifest records Python 3.12.3, NumPy 1.26.4, and scikit-learn 1.7.2. On the 20\% hold-out the model reaches accuracy 0.9983, weighted F1 0.9983, and macro F1 0.8773. Five-fold cross-validation gives accuracy 0.9975 and macro F1 0.8485 with a standard deviation of 0.021. The gap between the two macro F1 values comes mainly from the small classes, which fluctuate across folds.
+
+\subsection{Baselines and Leakage-Controlled Evaluation}
+\begin{table}[t]
+\centering
+\caption{Model comparison. Paper protocol: one split of all flows. Deduplicated protocol: duplicates removed before splitting, mean $\pm$ std over five seeds. \todo{fill from \code{experiments/results/summary.md}}}\label{tab:baselines}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{2}{c}{Paper protocol} & \multicolumn{2}{c}{Deduplicated (5 seeds)} \\
+Model & Acc. & Macro F1 & Acc. & Macro F1 \\ \midrule
+HGB (shipped) & 0.9983 & 0.8773 & -- & -- \\
+Random forest & -- & -- & -- & -- \\
+XGBoost & -- & -- & -- & -- \\
+Decision tree & -- & -- & -- & -- \\
+MLP & -- & -- & -- & -- \\
+Logistic regression & -- & -- & -- & -- \\ \bottomrule
+\end{tabular}
+\end{table}
+Table~\ref{tab:baselines} compares model families. \todo{Report how many duplicates were removed, how much macro F1 drops after deduplication, whether HGB remains competitive with RF/XGBoost, and training/inference time per flow.}
+
+\subsection{Per-Class Behavior}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar, width=0.82\textwidth, height=7.2cm, xmin=0, xmax=1.08, bar width=4.5pt,
+  symbolic y coords={Web Attack -- Sql Injection,Web Attack -- XSS,Web Attack -- Brute Force,Bot,Infiltration,DoS slowloris,DoS Slowhttptest,DoS GoldenEye,DoS Hulk,PortScan,BENIGN,SSH-Patator,DDoS,FTP-Patator,Heartbleed},
+  ytick=data, yticklabel style={font=\scriptsize}, xticklabel style={font=\scriptsize},
+  xlabel={\scriptsize F1 on 20\% held-out test set}, nodes near coords, nodes near coords style={font=\tiny, /pgf/number format/.cd, fixed, precision=3, fixed zerofill},
+  enlarge y limits=0.04]
+\addplot[fill=blue!45, draw=blue!70] coordinates {(0.444,Web Attack -- Sql Injection) (0.504,Web Attack -- XSS) (0.717,Web Attack -- Brute Force) (0.774,Bot) (0.778,Infiltration) (0.978,DoS slowloris) (0.984,DoS Slowhttptest) (0.988,DoS GoldenEye) (0.997,DoS Hulk) (0.997,PortScan) (0.999,BENIGN) (0.999,SSH-Patator) (1.000,DDoS) (1.000,FTP-Patator) (1.000,Heartbleed)};
+\end{axis}
+\end{tikzpicture}
+\caption{Held-out per-class F1 of the shipped model (paper protocol). Rare and web-attack classes are the weak region.}\label{fig:perclass}
+\end{figure}
+Fig.~\ref{fig:perclass} plots the held-out per-class F1. Floods, port scans, and password brute-force attacks on FTP and SSH are detected almost perfectly, with F1 between 0.978 and 1.000. The weak classes are the three web attacks (0.717, 0.504, and 0.444 for Brute Force, XSS, and SQL injection), Infiltration (0.778), and Bot (0.774). Several rare classes have few test flows \todo{insert test support per class from \code{test\_support.csv}}, so a score of 1.000 for Heartbleed should not be read as a reliable estimate. Web attacks are difficult with flow-level features because a malicious HTTP request and a benign one can produce similar packet counts, byte totals, and timings, and the payload that distinguishes them is not part of the flow schema. Reliable detection of these attacks probably requires application-layer features, which the platform does not currently collect.
+
+\subsection{Operational Triage}
+A prediction whose confidence is below 0.75 is flagged for analyst review, and events without enough features fall back to a heuristic. \todo{Report the share of held-out flows below the 0.75 threshold and the accuracy above/below it; this needs \code{predict\_proba} on the test split.} The threshold trades analyst workload against missed detections and should be tuned on operational data before the platform is relied upon.
+
+\subsection{Verification of the Released Model Bundle and Software}
+We checked the shipped bundle against its manifest. The SHA-256 digests of the model, preprocessing, and class files match the values recorded in the manifest, and the manifest records scikit-learn 1.7.2, which matches the pinned runtime. The HMAC signature was computed with the deployment key at signing time and should be verified on the release machine before distribution. The backend suite \todo{confirm count: latest log shows 764 passed, 1 skipped, 1 deselected} runs on SQLite in memory and covers authentication and lockout, role-based access, project isolation, API-key storage, ingestion, incidents, evidence hashing, the bundle gate and its tamper checks, the incident explainer, the review gates, and notification gating. The frontend has 12 test files in addition to a type check, lint, and production build, and continuous integration runs lint, the backend tests, a static security scan, and the frontend checks.
+
+\section{Deployment and Threat Analysis}
+Compose files define a development stack and a production stack, and the database schema is at Alembic revision 018. Terraform definitions for AWS cover networking, ECS, RDS, S3, SQS, a web application firewall, monitoring, and backup; they have been validated but not applied. The platform should therefore be described as runnable with Compose and designed, but not yet proven, for AWS.
+
+We consider four adversaries. An external attacker may try to forge or replay ingestion keys, so keys are stored as hashes and every request is authenticated. An authenticated user may try to read another project's incidents or evidence, so access is checked per project and tested. An attacker with write access to the model directory may substitute a malicious model file, and the digest and signature checks defend against this provided that the signing key is managed outside the repository. A malicious or careless integrator may send misleading events to influence the record; LBRO cannot establish that a sender's title is true, so it keeps the sender's values separate from the model's and shows any disagreement. In production the application refuses to start with the placeholder session secret or with a missing or test signing key, whereas development and test environments use a fixed fallback secret, so a deployment must never run with the development environment setting.
+
+\section{Privacy and Ethical Considerations}
+Incident records and evidence can contain personal data, including IP addresses, user identifiers, and payload content. The platform limits access through role-based permissions, records access in an audit log, and avoids storing secrets in the repository. It does not provide a retention schedule for events or evidence, so any deployment that processes personal data should define retention, deletion, and subject-access procedures before use. A model trained on laboratory traffic can also mislabel legitimate users, so verdicts that affect individuals should be reviewed by a person and should never trigger enforcement on their own.
+
+\section{Discussion and Limitations}
+The evaluation is offline. CICIDS2017 was captured in a laboratory over five days with scripted attack tools and contains documented labeling errors~\cite{engelen2021troubleshooting,lanvin2022errors}, so real traffic will differ in class balance, feature distribution, and attacker behavior, and the measured scores should be treated as upper bounds. A day-based (temporal) split is not meaningful for multi-class evaluation on this dataset because most attack types occur on a single day; cross-dataset evaluation (e.g.\ on a corrected CICIDS2017 or CSE-CIC-IDS2018) is future work.
+
+Several limitations are specific to the implementation. The rate limiter keeps its counters in process memory and is correct only on a single API replica, and multi-factor authentication is not implemented. Automatic containment is off by default and acts only when the global flag is enabled, the project has opted in, the prediction comes from the model and is neither out of distribution nor flagged for review, the predicted class is not BENIGN and has critical severity, and the confidence is at least 0.95; even then it changes only the incident status, because isolation of real hosts is not implemented. The compliance rules have not been reviewed by counsel.
+
+Internal validity is affected by the use of fixed hyperparameters rather than per-model tuning. External validity is limited because CICIDS2017 was generated in a controlled laboratory. Construct validity depends on macro F1 as a proxy for analyst value, which treats every class equally even though a missed web attack and a missed flood may carry very different costs.
+
+\section{Conclusion}
+LBRO shows that detection, evidence preservation, and breach-notification tracking can be integrated in one open platform without hiding the limits of its classifier. A histogram gradient-boosted model trained on all of CICIDS2017 reaches macro F1 0.8773 on a held-out split and 0.8485 under five-fold cross-validation \todo{and X on the deduplicated protocol}, performs strongly on flood, scan, and password attacks, and performs weakly on web attacks, Infiltration, and Bot. The signed-bundle design ties the deployed model to the evaluated artifact, the incident view surfaces disagreement between the sender and the model, and the inference pipeline keeps every suggested obligation behind an analyst decision. Next steps are a field evaluation on operational traffic with analyst-labeled outcomes to calibrate the review threshold, application-layer features for the weak web-attack classes, and legal review of the compliance rules.
+
+\bibliographystyle{splncs04}
+\bibliography{refs}
+\end{document}
