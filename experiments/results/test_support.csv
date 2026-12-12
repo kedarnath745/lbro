@@ -1,0 +1,31 @@
+protocol,class,support
+dedup,BENIGN,414592
+dedup,Bot,391
+dedup,DDoS,25603
+dedup,DoS GoldenEye,2056
+dedup,DoS Hulk,34540
+dedup,DoS Slowhttptest,1046
+dedup,DoS slowloris,1074
+dedup,FTP-Patator,1187
+dedup,Heartbleed,2
+dedup,Infiltration,7
+dedup,PortScan,18051
+dedup,SSH-Patator,644
+dedup,Web Attack ï¿½ Brute Force,294
+dedup,Web Attack ï¿½ Sql Injection,4
+dedup,Web Attack ï¿½ XSS,130
+paper,BENIGN,454620
+paper,Bot,393
+paper,DDoS,25606
+paper,DoS GoldenEye,2059
+paper,DoS Hulk,46215
+paper,DoS Slowhttptest,1100
+paper,DoS slowloris,1159
+paper,FTP-Patator,1588
+paper,Heartbleed,2
+paper,Infiltration,7
+paper,PortScan,31786
+paper,SSH-Patator,1179
+paper,Web Attack ï¿½ Brute Force,301
+paper,Web Attack ï¿½ Sql Injection,4
+paper,Web Attack ï¿½ XSS,130
