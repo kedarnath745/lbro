@@ -2,6 +2,7 @@
 % Set \anontrue for double-blind submission (SiMLA, SecureComm, ICICS all review blind).
 \documentclass[runningheads]{llncs}
 \usepackage[T1]{fontenc}
+\usepackage{array}
 \usepackage{graphicx,booktabs,amsmath,xcolor,tikz,pgfplots,url}
 \usepackage[hidelinks]{hyperref}
 \pgfplotsset{compat=1.18}
@@ -25,7 +26,7 @@
 \maketitle
 
 \begin{abstract}
-Small organizations often lack the staff and tooling to detect intrusions, preserve evidence, and meet breach-notification deadlines. We present LBRO (Law-aware Breach Response Orchestrator), a self-hostable platform that ingests security events through an authenticated REST API, classifies network-flow events with a machine-learning model, opens and tracks incidents, stores evidence with SHA-256 integrity checks and chain-of-custody records, and maps classifier output through a curated, versioned knowledge base to suggested notification obligations that an analyst must accept before any notification is dispatched. The classifier is a histogram-based gradient-boosted tree trained on all 2,830,743 flows of the CICIDS2017 MachineLearningCVE release, using 77 flow features and 15 traffic labels. On a stratified 20\% hold-out it reaches accuracy 0.9983 and macro F1 0.8773; five-fold cross-validation gives macro F1 0.8485 $\pm$ 0.021. \todo{one sentence on baselines and the deduplicated multi-seed evaluation once run}. Flood, scan, and password brute-force attacks are detected with F1 above 0.97, whereas web attacks, Infiltration, and Bot are weak. The model ships as a signed bundle whose file digests and HMAC-SHA256 manifest signature are verified before deserialization. We argue that reporting weak classes openly matters most for triage tools that feed human analysts.
+Small organizations often lack the staff and tooling to detect intrusions, preserve evidence, and meet breach-notification deadlines. We present LBRO (Law-aware Breach Response Orchestrator), a self-hostable platform that ingests security events through an authenticated REST API, classifies network-flow events with a machine-learning model, opens and tracks incidents, stores evidence with SHA-256 integrity checks and chain-of-custody records, and maps classifier output through a curated, versioned knowledge base to suggested notification obligations that an analyst must accept before any notification is dispatched. The classifier is a histogram-based gradient-boosted tree trained on all 2,830,743 flows of the CICIDS2017 MachineLearningCVE release, using 77 flow features and 15 traffic labels. On a stratified 20\% hold-out it reaches accuracy 0.9983 and macro F1 0.8773; five-fold cross-validation gives macro F1 0.8485 $\pm$ 0.021. Against five baselines, under a protocol that removes 331,200 duplicate flows before splitting and averages five seeds, XGBoost reaches the highest macro F1 ($0.908 \pm 0.015$) and the shipped model $0.871 \pm 0.020$; the platform does not depend on the choice of classifier, and the comparison is reported so that it can be replaced. Flood, scan, and password brute-force attacks are detected with F1 above 0.97, whereas web attacks, Infiltration, and Bot are weak. The model ships as a signed bundle whose file digests and HMAC-SHA256 manifest signature are verified before deserialization. We argue that reporting weak classes openly matters most for triage tools that feed human analysts.
 \keywords{Intrusion detection \and Incident response \and Gradient boosting \and CICIDS2017 \and Evidence integrity \and Breach notification \and Model supply chain}
 \end{abstract}
 
@@ -35,7 +36,7 @@ Incident response depends on three capabilities that many small and medium organ
 This paper makes four contributions:
 \begin{enumerate}
 \item An end-to-end architecture that links detection, evidence, and compliance through one incident data model (Sect.~\ref{sec:arch}).
-\item An offline evaluation of a gradient-boosted classifier on the full CICIDS2017 release, with per-class results, a comparison against \todo{N} baseline model families, and a leakage-controlled protocol that removes duplicate flows before splitting and repeats each experiment over five seeds (Sect.~\ref{sec:results}).
+\item An offline evaluation of a gradient-boosted classifier on the full CICIDS2017 release, with per-class results, a comparison against five baseline model families, and a leakage-controlled protocol that removes duplicate flows before splitting and repeats each experiment over five seeds (Sect.~\ref{sec:results}).
 \item A model-distribution scheme in which the classifier cannot be deserialized unless its artifacts match a signed manifest, which treats the model as part of the software supply chain (Sect.~\ref{sec:bundle}).
 \item A deterministic threat-to-obligation pipeline whose output is advisory, is gated on analyst review, and is explicitly unreviewed by counsel (Sect.~\ref{sec:t2o}).
 \end{enumerate}
@@ -106,7 +107,21 @@ Evidence is stored with its filename, content type, size, and SHA-256 hash~\cite
 \subsection{Threat-to-Obligation Inference}\label{sec:t2o}
 Each project selects one of three modes: \emph{manual}, in which the engine is disabled and jurisdictions are entered by hand; \emph{hybrid}, in which suggestions are combined with manual jurisdictions; and \emph{inferred}, in which the engine is primary. In the two engine modes a pure function maps the incident's attack class through a versioned knowledge base in fixed steps: attack class to curated MITRE ATT\&CK techniques~\cite{strom2018attack}, techniques to the categories of data affected, linked assets to record counts per jurisdiction, and jurisdictions to declarative rule packs. The knowledge base holds 15 attack-class mappings that reference 9 techniques, 15 data categories, and 8 rule packs covering GDPR (two rules), HIPAA (three), DPDPA, the CERT-In directions, and California breach notification. The technique identifiers are pinned to ATT\&CK Enterprise v20.0, and each rule carries citations, a deadline definition, and a \code{legal\_review\_status} that is \code{unreviewed} for every rule. Each step is appended to an ordered trace that the interface shows verbatim. For example, a rule that requires confidentiality or integrity impact on personal data is not satisfied by an availability-only attack, and the trace then records that no breach-notification trigger was found.
 
-An assessment is marked provisional when the classification did not come from the model, when it is out of distribution or flagged for review, or when its confidence is below the review threshold. Inferred obligations start as pending and must be accepted or dismissed by an analyst, and regulatory notification dispatch is refused while any inferred obligation is pending or an accepted one is still provisional. The mappings are curated heuristics derived from flow metadata, not learned or statistically validated. Every assessment carries a disclaimer that it is decision support and not legal advice. \todo{Add 2--3 worked case studies (e.g.\ DDoS on a public web server vs.\ Infiltration on a host holding health records) showing the trace and resulting obligations.}
+An assessment is marked provisional when the classification did not come from the model, when it is out of distribution or flagged for review, or when its confidence is below the review threshold. Inferred obligations start as pending and must be accepted or dismissed by an analyst, and regulatory notification dispatch is refused while any inferred obligation is pending or an accepted one is still provisional. The mappings are curated heuristics derived from flow metadata, not learned or statistically validated. Every assessment carries a disclaimer that it is decision support and not legal advice. 
+
+\subsubsection{Worked Scenarios.} Table~\ref{tab:cases} shows the engine's output for three scenarios, produced by running the released engine and knowledge base (script \nolinkurl{experiments/obligation_case_studies.py}) with an incident detected at 09:00 UTC. The records and residencies are illustrative inputs, not real data. In scenario A, a DDoS on a web server whose records concern EU and Indian residents maps to ATT\&CK T1498 (network denial of service), which has availability impact only, so the trace records that no breach-notification trigger applies; only the CERT-In six-hour incident-reporting rule fires, because it covers denial-of-service incidents regardless of data exposure. In scenario B, SSH password guessing maps to T1110 (brute force) against an asset holding credentials and identifiers, and the engine suggests GDPR Art.~33 notification within 72 hours and Art.~34 notice to data subjects, the DPDP Rule~7 reports to the Data Protection Board, and the CERT-In report. In scenario C, an Infiltration prediction with confidence 0.62 maps to T1021 and T1048 against an asset holding health records of US and California residents; the engine suggests the HIPAA individual, HHS, and media-threshold notices and California Civil Code \S1798.82 notice, but marks the whole assessment provisional because the confidence is below the review threshold, so no notification can be dispatched until an analyst accepts each obligation and the classification is confirmed. Every rule in all three scenarios carries an \code{unreviewed\_by\_counsel} warning.
+
+\begin{table}[t]
+\centering
+\caption{Threat-to-obligation output for three illustrative scenarios.}\label{tab:cases}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{1.7cm}>{\raggedright\arraybackslash}p{5.2cm}l@{}}
+\toprule
+Scenario & Techniques & Suggested obligations (deadline) & Status \\ \midrule
+A: DDoS, web server (EU, IN) & T1498 & CERT-In report (6\,h); no breach-notification trigger (availability only) & confirmed \\
+B: SSH-Patator, auth server (EU, IN) & T1110 & GDPR Art.~33 (72\,h), Art.~34; DPDP Rule~7 (72\,h); CERT-In (6\,h) & confirmed \\
+C: Infiltration, conf.\ 0.62, health records (US, CA) & T1021, T1048 & HIPAA individual, HHS (60\,d), media notice; Cal.\ Civ.\ Code \S1798.82 (30\,d) & provisional \\ \bottomrule
+\end{tabular}
+\end{table}
 
 \section{Methodology}
 \subsection{Dataset and Preprocessing}
@@ -130,20 +145,44 @@ The bundle manifest records Python 3.12.3, NumPy 1.26.4, and scikit-learn 1.7.2.
 \subsection{Baselines and Leakage-Controlled Evaluation}
 \begin{table}[t]
 \centering
-\caption{Model comparison. Paper protocol: one split of all flows. Deduplicated protocol: duplicates removed before splitting, mean $\pm$ std over five seeds. \todo{fill from \code{experiments/results/summary.md}}}\label{tab:baselines}
-\begin{tabular}{@{}lcccc@{}}
+\caption{Model comparison, retrained with the released script. Paper protocol: one stratified split of all 2,830,743 flows (seed 42). Deduplicated protocol: 2,498,105 flows after duplicate removal, mean $\pm$ std over five seeds. Time is prediction time per flow on a 16-core laptop.}\label{tab:baselines}
+\begin{tabular}{@{}lccccc@{}}
 \toprule
-& \multicolumn{2}{c}{Paper protocol} & \multicolumn{2}{c}{Deduplicated (5 seeds)} \\
-Model & Acc. & Macro F1 & Acc. & Macro F1 \\ \midrule
-HGB (shipped) & 0.9983 & 0.8773 & -- & -- \\
-Random forest & -- & -- & -- & -- \\
-XGBoost & -- & -- & -- & -- \\
-Decision tree & -- & -- & -- & -- \\
-MLP & -- & -- & -- & -- \\
-Logistic regression & -- & -- & -- & -- \\ \bottomrule
+& \multicolumn{2}{c}{Paper protocol} & \multicolumn{2}{c}{Deduplicated (5 seeds)} & \\
+Model & Acc. & Macro F1 & Acc. & Macro F1 & $\mu$s/flow \\ \midrule
+HGB (shipped config.) & 0.9981 & 0.8684 & $0.9983 \pm 0.0004$ & $0.8714 \pm 0.0197$ & 11.0 \\
+XGBoost & 0.9988 & \textbf{0.8944} & $0.9990 \pm 0.0000$ & $\mathbf{0.9076 \pm 0.0145}$ & 7.8 \\
+Decision tree & 0.9986 & 0.8797 & $0.9988 \pm 0.0000$ & $0.8906 \pm 0.0224$ & 0.1 \\
+Random forest & 0.9987 & 0.8828 & $0.9988 \pm 0.0000$ & $0.8651 \pm 0.0190$ & 2.8 \\
+MLP & 0.9974 & 0.7810 & $0.9981 \pm 0.0001$ & $0.7649 \pm 0.0250$ & 13.1 \\
+Logistic regression & 0.9451 & 0.5763 & $0.9407 \pm 0.0064$ & $0.5676 \pm 0.0287$ & 13.0 \\ \bottomrule
 \end{tabular}
 \end{table}
-Table~\ref{tab:baselines} compares model families. \todo{Report how many duplicates were removed, how much macro F1 drops after deduplication, whether HGB remains competitive with RF/XGBoost, and training/inference time per flow.}
+Table~\ref{tab:baselines} compares model families. Deduplication removed 331,200 exact duplicate flows and 1,438 flows whose feature vectors occur with more than one label, leaving 2,498,105 of 2,830,743 flows (88.2\%). Removing duplicates did not lower the macro F1 of the tree models materially: HGB moved from 0.868 to $0.871 \pm 0.020$, XGBoost from 0.894 to $0.908 \pm 0.015$, and the random forest fell from 0.883 to $0.865 \pm 0.019$. The seed-to-seed spread (about 0.02) is larger than most differences between tree models, and it comes almost entirely from the rarest classes. XGBoost is the strongest model under both protocols, followed by a single decision tree; the shipped HGB is competitive but not the best, and linear and MLP models are clearly weaker on these features. Every accuracy and weighted F1 value is above 0.94, which again shows that these metrics hide the differences that matter. Because LBRO treats the classifier as a replaceable signed artifact, swapping in XGBoost requires only a new bundle. Retraining HGB with the released script on the paper protocol gives macro F1 0.868, 0.009 below the 0.877 in the bundle manifest although all eight input files match the manifest digests; we attribute the gap to differences in missing-value and infinity handling between the released script and the unreleased script that produced the bundle, and we report both figures.
+
+\begin{table}[t]
+\centering
+\caption{Per-class F1 under the deduplicated protocol (mean over five seeds) and per-class test support. Classes with fewer than ten test flows give unreliable estimates.}\label{tab:perclass}
+\begin{tabular}{@{}lrccc@{}}
+\toprule
+Class & Test flows & HGB & XGBoost & Random forest \\ \midrule
+BENIGN & 414,592 & 0.999 & 1.000 & 0.999 \\
+DoS Hulk & 34,540 & 0.998 & 0.999 & 0.998 \\
+DDoS & 25,603 & 1.000 & 1.000 & 1.000 \\
+PortScan & 18,051 & 0.997 & 0.997 & 0.996 \\
+DoS GoldenEye & 2,056 & 0.992 & 0.994 & 0.997 \\
+FTP-Patator & 1,187 & 0.998 & 0.999 & 1.000 \\
+DoS slowloris & 1,074 & 0.982 & 0.993 & 0.995 \\
+DoS Slowhttptest & 1,046 & 0.981 & 0.991 & 0.992 \\
+SSH-Patator & 644 & 0.996 & 1.000 & 0.998 \\
+Bot & 391 & 0.766 & 0.796 & 0.821 \\
+Web Attack -- Brute Force & 294 & 0.650 & 0.766 & 0.772 \\
+Web Attack -- XSS & 130 & 0.485 & 0.427 & 0.348 \\
+Infiltration & 7 & 0.795 & 0.936 & 0.848 \\
+Web Attack -- SQL Injection & 4 & 0.539 & 0.717 & 0.280 \\
+Heartbleed & 2 & 0.893 & 1.000 & 0.933 \\ \bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Per-Class Behavior}
 \begin{figure}[t]
@@ -159,13 +198,13 @@ Table~\ref{tab:baselines} compares model families. \todo{Report how many duplica
 \end{tikzpicture}
 \caption{Held-out per-class F1 of the shipped model (paper protocol). Rare and web-attack classes are the weak region.}\label{fig:perclass}
 \end{figure}
-Fig.~\ref{fig:perclass} plots the held-out per-class F1. Floods, port scans, and password brute-force attacks on FTP and SSH are detected almost perfectly, with F1 between 0.978 and 1.000. The weak classes are the three web attacks (0.717, 0.504, and 0.444 for Brute Force, XSS, and SQL injection), Infiltration (0.778), and Bot (0.774). Several rare classes have few test flows \todo{insert test support per class from \code{test\_support.csv}}, so a score of 1.000 for Heartbleed should not be read as a reliable estimate. Web attacks are difficult with flow-level features because a malicious HTTP request and a benign one can produce similar packet counts, byte totals, and timings, and the payload that distinguishes them is not part of the flow schema. Reliable detection of these attacks probably requires application-layer features, which the platform does not currently collect.
+Fig.~\ref{fig:perclass} plots the held-out per-class F1. Floods, port scans, and password brute-force attacks on FTP and SSH are detected almost perfectly, with F1 between 0.978 and 1.000. The weak classes are the three web attacks (0.717, 0.504, and 0.444 for Brute Force, XSS, and SQL injection), Infiltration (0.778), and Bot (0.774). Several rare classes have very few test flows (Table~\ref{tab:perclass}: 2 for Heartbleed, 4 for SQL injection, and 7 for Infiltration), so a score of 1.000 for Heartbleed should not be read as a reliable estimate. Across models and seeds the web attacks remain the weakest classes; XSS stays below 0.5 F1 for every model, which supports the explanation below rather than a model-specific weakness. Web attacks are difficult with flow-level features because a malicious HTTP request and a benign one can produce similar packet counts, byte totals, and timings, and the payload that distinguishes them is not part of the flow schema. Reliable detection of these attacks probably requires application-layer features, which the platform does not currently collect.
 
 \subsection{Operational Triage}
-A prediction whose confidence is below 0.75 is flagged for analyst review, and events without enough features fall back to a heuristic. \todo{Report the share of held-out flows below the 0.75 threshold and the accuracy above/below it; this needs \code{predict\_proba} on the test split.} The threshold trades analyst workload against missed detections and should be tuned on operational data before the platform is relied upon.
+A prediction whose confidence is below 0.75 is flagged for analyst review, and events without enough features fall back to a heuristic. Under the deduplicated protocol, the 0.75 threshold flags $0.32\% \pm 0.25\%$ of held-out flows for review (mean over five seeds). Accuracy on flagged flows is $0.708 \pm 0.073$, against $0.9991 \pm 0.0001$ on unflagged flows, and the flagged set contains $45.7\% \pm 11.2\%$ of all of the model's errors. The threshold therefore concentrates almost half of the errors into a review queue of about one flow in three hundred, while the other half are confident mistakes that review would not catch. On the paper protocol the corresponding figures are 0.155\% flagged and 32.7\% of errors caught. These are laboratory rates, not the share of production traffic that would fall below the threshold. The threshold trades analyst workload against missed detections and should be tuned on operational data before the platform is relied upon.
 
 \subsection{Verification of the Released Model Bundle and Software}
-We checked the shipped bundle against its manifest. The SHA-256 digests of the model, preprocessing, and class files match the values recorded in the manifest, and the manifest records scikit-learn 1.7.2, which matches the pinned runtime. The HMAC signature was computed with the deployment key at signing time and should be verified on the release machine before distribution. The backend suite \todo{confirm count: latest log shows 764 passed, 1 skipped, 1 deselected} runs on SQLite in memory and covers authentication and lockout, role-based access, project isolation, API-key storage, ingestion, incidents, evidence hashing, the bundle gate and its tamper checks, the incident explainer, the review gates, and notification gating. The frontend has 12 test files in addition to a type check, lint, and production build, and continuous integration runs lint, the backend tests, a static security scan, and the frontend checks.
+We checked the shipped bundle against its manifest. The SHA-256 digests of the model, preprocessing, and class files match the values recorded in the manifest, and the manifest records scikit-learn 1.7.2, which matches the pinned runtime. The HMAC signature was computed with the deployment key at signing time and should be verified on the release machine before distribution. The backend suite (764 tests passed, 1 skipped, and 1 slow training test deselected in the latest recorded run) runs on SQLite in memory and covers authentication and lockout, role-based access, project isolation, API-key storage, ingestion, incidents, evidence hashing, the bundle gate and its tamper checks, the incident explainer, the review gates, and notification gating. The frontend has 12 test files in addition to a type check, lint, and production build, and continuous integration runs lint, the backend tests, a static security scan, and the frontend checks.
 
 \section{Deployment and Threat Analysis}
 Compose files define a development stack and a production stack, and the database schema is at Alembic revision 018. Terraform definitions for AWS cover networking, ECS, RDS, S3, SQS, a web application firewall, monitoring, and backup; they have been validated but not applied. The platform should therefore be described as runnable with Compose and designed, but not yet proven, for AWS.
@@ -180,10 +219,10 @@ The evaluation is offline. CICIDS2017 was captured in a laboratory over five day
 
 Several limitations are specific to the implementation. The rate limiter keeps its counters in process memory and is correct only on a single API replica, and multi-factor authentication is not implemented. Automatic containment is off by default and acts only when the global flag is enabled, the project has opted in, the prediction comes from the model and is neither out of distribution nor flagged for review, the predicted class is not BENIGN and has critical severity, and the confidence is at least 0.95; even then it changes only the incident status, because isolation of real hosts is not implemented. The compliance rules have not been reviewed by counsel.
 
-Internal validity is affected by the use of fixed hyperparameters rather than per-model tuning. External validity is limited because CICIDS2017 was generated in a controlled laboratory. Construct validity depends on macro F1 as a proxy for analyst value, which treats every class equally even though a missed web attack and a missed flood may carry very different costs.
+Internal validity is affected by the use of fixed hyperparameters rather than per-model tuning, by the 0.009 macro-F1 gap between the shipped bundle and our retraining, and by test sets of fewer than ten flows for three classes. External validity is limited because CICIDS2017 was generated in a controlled laboratory. Construct validity depends on macro F1 as a proxy for analyst value, which treats every class equally even though a missed web attack and a missed flood may carry very different costs.
 
 \section{Conclusion}
-LBRO shows that detection, evidence preservation, and breach-notification tracking can be integrated in one open platform without hiding the limits of its classifier. A histogram gradient-boosted model trained on all of CICIDS2017 reaches macro F1 0.8773 on a held-out split and 0.8485 under five-fold cross-validation \todo{and X on the deduplicated protocol}, performs strongly on flood, scan, and password attacks, and performs weakly on web attacks, Infiltration, and Bot. The signed-bundle design ties the deployed model to the evaluated artifact, the incident view surfaces disagreement between the sender and the model, and the inference pipeline keeps every suggested obligation behind an analyst decision. Next steps are a field evaluation on operational traffic with analyst-labeled outcomes to calibrate the review threshold, application-layer features for the weak web-attack classes, and legal review of the compliance rules.
+LBRO shows that detection, evidence preservation, and breach-notification tracking can be integrated in one open platform without hiding the limits of its classifier. A histogram gradient-boosted model trained on all of CICIDS2017 reaches macro F1 0.8773 on a held-out split, 0.8485 under five-fold cross-validation, and $0.871 \pm 0.020$ when duplicate flows are removed before splitting; XGBoost reaches $0.908 \pm 0.015$ under the same protocol, performs strongly on flood, scan, and password attacks, and performs weakly on web attacks, Infiltration, and Bot. The signed-bundle design ties the deployed model to the evaluated artifact, the incident view surfaces disagreement between the sender and the model, and the inference pipeline keeps every suggested obligation behind an analyst decision. Next steps are a field evaluation on operational traffic with analyst-labeled outcomes to calibrate the review threshold, application-layer features for the weak web-attack classes, and legal review of the compliance rules.
 
 \bibliographystyle{splncs04}
 \bibliography{refs}

@@ -1,0 +1,18 @@
+== A_DDoS_webserver status confirmed conf 0.95 prov []
+ techniques ['T1498'] cats []
+ obligations [('cert_in_cyber_incident_6h', datetime.datetime(2026, 11, 2, 15, 0, tzinfo=datetime.timezone.utc))]
+ no_breach False Impact is availability-only; breach-notification rules requiring confidentiality/integrity are not triggered by this assessment.
+ trace steps ['attack_class', 'technique_impact', 'asset_exposure', 'residency_count', 'residency_count', 'rule_obligation']
+ warnings ['clock_start_detection', 'rule_unreviewed_by_counsel']
+== B_SSH_auth status confirmed conf 0.95 prov []
+ techniques ['T1110'] cats ['authentication_credentials', 'personal_identifiers']
+ obligations [('gdpr_art33_supervisory_authority', datetime.datetime(2026, 11, 5, 9, 0, tzinfo=datetime.timezone.utc)), ('gdpr_art34_data_subjects', None), ('dpdp_rule7_board_detail', None), ('dpdp_rule7_board_detail', datetime.datetime(2026, 11, 5, 9, 0, tzinfo=datetime.timezone.utc)), ('cert_in_cyber_incident_6h', datetime.datetime(2026, 11, 2, 15, 0, tzinfo=datetime.timezone.utc))]
+ no_breach False None
+ trace steps ['attack_class', 'technique_impact', 'asset_exposure', 'residency_count', 'residency_count', 'rule_obligation', 'rule_obligation', 'rule_obligation', 'rule_obligation', 'rule_obligation']
+ warnings ['clock_start_detection', 'rule_unreviewed_by_counsel', 'rule_unreviewed_by_counsel', 'rule_unreviewed_by_counsel', 'rule_unreviewed_by_counsel', 'rule_unreviewed_by_counsel']
+== C_Infiltration_health status provisional conf 0.62 prov ['needs_review', 'confidence below threshold (0.62)']
+ techniques ['T1021', 'T1048'] cats ['health_data', 'personal_identifiers']
+ obligations [('hipaa_individual_notification', None), ('hipaa_hhs_breach_report', datetime.datetime(2027, 1, 1, 9, 0, tzinfo=datetime.timezone.utc)), ('hipaa_media_threshold_500', None), ('california_civil_1798_82', datetime.datetime(2026, 12, 2, 9, 0, tzinfo=datetime.timezone.utc))]
+ no_breach False None
+ trace steps ['attack_class', 'technique_impact', 'technique_impact', 'asset_exposure', 'residency_count', 'residency_count', 'rule_obligation', 'rule_obligation', 'rule_obligation', 'rule_obligation']
+ warnings ['clock_start_detection', 'rule_unreviewed_by_counsel', 'rule_unreviewed_by_counsel', 'rule_unreviewed_by_counsel', 'rule_unreviewed_by_counsel']
